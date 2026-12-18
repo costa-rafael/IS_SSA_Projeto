@@ -1,0 +1,10 @@
+reports/
+linkding/
+__pycache__/
+.venv/
+.uv-cache/
+.trivy-cache/
+app-image.tar
+.env
+secrets/
+.DS_Store

@@ -1,0 +1,20 @@
+# Usa as regras normais do Gitleaks e junta duas regras nossas.
+[extend]
+useDefault = true
+
+# token da API do linkding
+[[rules]]
+id = "linkding-api-token"
+description = "Token da API do linkding"
+regex = '''(?i)(?:authorization["']?\s*[:=]\s*["']?token\s+|(?:ld|linkding)[_-]?(?:api[_-]?)?token["']?\s*[:=]\s*["']?)([a-f0-9]{40})\b'''
+secretGroup = 1
+keywords = ["token"]
+
+# segredo dos webhooks (CR-02)
+[[rules]]
+id = "linkding-webhook-secret"
+description = "Segredo dos webhooks"
+regex = '''(?i)webhook[_-]?(?:signing[_-]?)?(?:secret|key)\s*[:=]\s*["']([^"'\s]{16,})["']'''
+secretGroup = 1
+entropy = 3.0
+keywords = ["webhook"]

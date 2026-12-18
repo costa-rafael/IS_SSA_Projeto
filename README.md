@@ -18,9 +18,10 @@ Requisitos: Docker com Compose v2, Git, browser e conta GitHub.
    docker compose exec jenkins cat /var/jenkins_home/secrets/initialAdminPassword
    ```
 3. Abrir http://localhost:8080, desbloqueie o Jenkins, instalar os suggested plugins e criar o utilizador administrador.
-
-Para parar:
-
+4. Criar um job: New Item, tipo Pipeline. Em Definition escolher "Pipeline script from SCM", SCM Git,
+   com o URL deste repositório, branch `*/main` e script path `Jenkinsfile`.
+5. Carregar em Build Now.
+6. Para parar:
 ```bash
 docker compose down
 ```
