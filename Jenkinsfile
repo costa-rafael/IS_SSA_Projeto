@@ -35,6 +35,25 @@ pipeline {
         '''
       }
     }
+    stage('Prepare') {
+      steps {
+        sh 'docker build -t bandit:local -f ci/Dockerfile.bandit ci'
+        sh 'docker pull -q $TRIVY'
+        sh 'docker pull -q ghcr.io/astral-sh/uv:0.13.15-python3.13-trixie-slim'
+        sh 'docker pull -q zricethezav/gitleaks:v8.30.1'
+        sh 'docker pull -q zaproxy/zap-stable:2.17.1'
+      }
+    }
+    stage('Unit Tests') {
+      steps {
+        sh '''
+          docker run --rm -u 1000:1000 -v "$WORKSPACE:/src" -w /src/linkding \
+            -e HOME=/tmp -e UV_CACHE_DIR=/src/.uv-cache -e UV_PROJECT_ENVIRONMENT=/src/.venv \
+            ghcr.io/astral-sh/uv:0.13.15-python3.13-trixie-slim \
+            sh -c 'mkdir -p data && uv sync --locked --no-install-package uwsgi && uv run pytest -n auto -q'
+        '''
+      }
+    }
     stage('Gitleaks') {
       steps {
         script {
@@ -61,7 +80,6 @@ pipeline {
     }
     stage('Bandit') {
       steps {
-        sh 'docker build -t bandit:local -f ci/Dockerfile.bandit ci'
         script {
           def status = sh(returnStatus: true, script: '''
             docker run --rm -u 1000:1000 -v "$WORKSPACE:/src" -w /src/linkding bandit:local \
@@ -69,6 +87,18 @@ pipeline {
               --exit-zero -f json -o /src/reports/bandit.json
           ''')
           gate('bandit', 'reports/bandit.json', status)
+        }
+      }
+    }
+    stage('Trivy config') {
+      steps {
+        script {
+          def status = sh(returnStatus: true, script: '''
+            docker run --rm -u 1000:1000 -v "$WORKSPACE:/src" -w /src/linkding $TRIVY \
+              config --cache-dir /src/.trivy-cache --exit-code 0 \
+              --format json --output /src/reports/trivy-config.json docker/default.Dockerfile
+          ''')
+          gate('trivy', 'reports/trivy-config.json', status)
         }
       }
     }
@@ -146,6 +176,7 @@ pipeline {
   }
   post {
     always {
+      sh 'python3 ci/report.py || true'
       archiveArtifacts artifacts: 'reports/**', allowEmptyArchive: true
       sh 'rm -f app-image.tar'
       sh 'docker rm -f $APP_CONTAINER || true'

@@ -48,6 +48,17 @@ elif tool == "trivy":
                 continue
             package = f"{vuln['PkgName']}@{vuln['InstalledVersion']}"
             findings.append((decision, vuln["VulnerabilityID"], package, vuln.get("Title", "")))
+        for problem in result.get("Misconfigurations", []):
+            if problem["Status"] != "FAIL":
+                continue
+            if problem["Severity"] == "CRITICAL":
+                decision = "FAIL"
+            elif problem["Severity"] == "HIGH":
+                decision = "WARN"
+            else:
+                continue
+            line = problem.get("CauseMetadata", {}).get("StartLine", "")
+            findings.append((decision, problem["ID"], f"{result['Target']}:{line}", problem["Title"]))
         for secret in result.get("Secrets", []):
             findings.append(("FAIL", secret["RuleID"], f"{result['Target']}:{secret['StartLine']}", secret["Title"]))
 

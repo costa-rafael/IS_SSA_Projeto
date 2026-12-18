@@ -31,6 +31,8 @@ docker compose down
 ## Pipeline
 
 - Checkout: clona o linkding v1.46.2 e confirma que o commit é o esperado.
+- Prepare: prepara as imagens das ferramentas.
+- Unit Tests: corre os testes do linkding. Se algum falhar, o pipeline pára.
 - Gitleaks: procura segredos (passwords, tokens) no código.
 - Trivy fs: procura vulnerabilidades nas dependências (Python e JavaScript).
 - Bandit: análise estática do código Python.
@@ -38,7 +40,7 @@ docker compose down
 - Trivy image: procura vulnerabilidades na imagem.
 - ZAP: arranca a aplicação e faz um scan baseline (DAST).
 - Risk Acceptance: só aparece quando há avisos. Alguém tem de aprovar com uma justificação.
-- Release**: marca a imagem como aprovada (`linkding:v1.46.2-approved`).
+- Release: marca a imagem como aprovada (`linkding:v1.46.2-approved`).
 
 O pipeline corre quando há um push e também uma vez por dia, para apanhar vulnerabilidades novas.
 Os relatórios de cada ferramenta ficam guardados nos artefactos do build, na pasta `reports`.
