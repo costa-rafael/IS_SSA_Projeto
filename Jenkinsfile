@@ -11,10 +11,17 @@ def gate(tool, report, status) {
 pipeline {
   agent { node { label ''; customWorkspace '/workspace/linkding-devsecops' } }
   options { skipDefaultCheckout(true); disableConcurrentBuilds() }
+  triggers {
+    pollSCM('H/2 * * * *')
+    cron('H 3 * * *')
+  }
   environment {
     LINKDING_VERSION = 'v1.46.2'
     LINKDING_COMMIT = 'f279015767b734c8f9a17c402adaa68bcd9f8d90'
     TRIVY = 'aquasec/trivy:0.77.0'
+    APP_IMAGE = "linkding:${BUILD_NUMBER}"
+    APP_CONTAINER = "linkding-${BUILD_NUMBER}"
+    NETWORK = "linkding-net-${BUILD_NUMBER}"
   }
   stages {
     stage('Checkout') {
@@ -65,10 +72,85 @@ pipeline {
         }
       }
     }
+    stage('Build') {
+      steps {
+        sh 'docker build -t $APP_IMAGE -f linkding/docker/default.Dockerfile --target linkding linkding'
+      }
+    }
+    stage('Trivy image') {
+      steps {
+        sh 'docker save $APP_IMAGE -o app-image.tar'
+        script {
+          def status = sh(returnStatus: true, script: '''
+            docker run --rm -u 1000:1000 -v "$WORKSPACE:/src" -w /src $TRIVY \
+              image --cache-dir /src/.trivy-cache --input app-image.tar --scanners vuln,secret --exit-code 0 \
+              --format json --output reports/trivy-image.json
+          ''')
+          gate('trivy', 'reports/trivy-image.json', status)
+        }
+      }
+    }
+    stage('ZAP') {
+      steps {
+        sh '''
+          docker network create $NETWORK
+          docker run -d --name $APP_CONTAINER --network $NETWORK $APP_IMAGE
+          for i in $(seq 1 30); do
+            docker exec $APP_CONTAINER curl -fs http://127.0.0.1:9090/health && break
+            sleep 2
+          done
+          chmod 777 reports/zap
+        '''
+        script {
+          def status = sh(returnStatus: true, script: '''
+            docker run --rm --network $NETWORK \
+              -v "$WORKSPACE/reports/zap:/zap/wrk:rw" \
+              -v "$WORKSPACE/ci/zap-rules.tsv:/zap/rules.tsv:ro" \
+              zaproxy/zap-stable:2.17.1 zap-baseline.py \
+              -t http://$APP_CONTAINER:9090 -m 1 -c /zap/rules.tsv -r zap.html -J zap.json
+          ''')
+          gate('zap', 'reports/zap/zap.json', status)
+        }
+      }
+    }
+    stage('Risk Acceptance') {
+      when { expression { env.SECURITY_WARN == 'true' } }
+      steps {
+        script {
+          try {
+            timeout(time: 30, unit: 'MINUTES') {
+              def answer = input(
+                message: 'Há avisos de segurança. Depois de ver os relatórios, aceitas o risco?',
+                ok: 'Aceitar risco',
+                submitterParameter: 'APPROVER',
+                parameters: [string(name: 'JUSTIFICACAO', description: 'Justificação')])
+              if (!answer.JUSTIFICACAO?.trim()) {
+                error('Falta a justificação')
+              }
+              writeFile file: 'reports/risk-acceptance.txt',
+                        text: "Aprovado por: ${answer.APPROVER}\nJustificação: ${answer.JUSTIFICACAO}\n"
+              env.RISK_ACCEPTED = 'true'
+            }
+          } catch (err) {
+            unstable('Risco não aceite, não há release')
+          }
+        }
+      }
+    }
+    stage('Release') {
+      when { expression { env.SECURITY_WARN != 'true' || env.RISK_ACCEPTED == 'true' } }
+      steps {
+        sh 'docker tag $APP_IMAGE linkding:$LINKDING_VERSION-approved'
+      }
+    }
   }
   post {
     always {
       archiveArtifacts artifacts: 'reports/**', allowEmptyArchive: true
+      sh 'rm -f app-image.tar'
+      sh 'docker rm -f $APP_CONTAINER || true'
+      sh 'docker network rm $NETWORK || true'
+      sh 'docker image rm $APP_IMAGE || true'
     }
   }
 }
