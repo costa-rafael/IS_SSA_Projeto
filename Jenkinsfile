@@ -1,3 +1,13 @@
+def gate(tool, report, status) {
+  def result = sh(returnStatus: true, script: "python3 ci/evaluate.py ${tool} ${report} ${status}")
+  if (result == 10) {
+    env.SECURITY_WARN = 'true'
+    unstable("${tool}: há avisos, é preciso aceitar o risco")
+  } else if (result != 0) {
+    error("${tool}: security gate FAIL")
+  }
+}
+
 pipeline {
   agent { node { label ''; customWorkspace '/workspace/linkding-devsecops' } }
   options { skipDefaultCheckout(true); disableConcurrentBuilds() }
@@ -20,30 +30,39 @@ pipeline {
     }
     stage('Gitleaks') {
       steps {
-        sh '''
-          docker run --rm -u 1000:1000 -v "$WORKSPACE:/src" -w /src/linkding zricethezav/gitleaks:v8.30.1 \
-            dir . --config /src/ci/gitleaks.toml --redact --exit-code 0 \
-            --report-format json --report-path /src/reports/gitleaks.json
-        '''
+        script {
+          def status = sh(returnStatus: true, script: '''
+            docker run --rm -u 1000:1000 -v "$WORKSPACE:/src" -w /src/linkding zricethezav/gitleaks:v8.30.1 \
+              dir . --config /src/ci/gitleaks.toml --redact --exit-code 0 \
+              --report-format json --report-path /src/reports/gitleaks.json
+          ''')
+          gate('gitleaks', 'reports/gitleaks.json', status)
+        }
       }
     }
     stage('Trivy fs') {
       steps {
-        sh '''
-          docker run --rm -u 1000:1000 -v "$WORKSPACE:/src" -w /src/linkding $TRIVY \
-            fs --cache-dir /src/.trivy-cache --scanners vuln --skip-dirs docs --exit-code 0 \
-            --format json --output /src/reports/trivy-fs.json .
-        '''
+        script {
+          def status = sh(returnStatus: true, script: '''
+            docker run --rm -u 1000:1000 -v "$WORKSPACE:/src" -w /src/linkding $TRIVY \
+              fs --cache-dir /src/.trivy-cache --scanners vuln --skip-dirs docs --exit-code 0 \
+              --format json --output /src/reports/trivy-fs.json .
+          ''')
+          gate('trivy', 'reports/trivy-fs.json', status)
+        }
       }
     }
     stage('Bandit') {
       steps {
         sh 'docker build -t bandit:local -f ci/Dockerfile.bandit ci'
-        sh '''
-          docker run --rm -u 1000:1000 -v "$WORKSPACE:/src" -w /src/linkding bandit:local \
-            -r bookmarks -x bookmarks/tests,bookmarks/tests_e2e,bookmarks/migrations \
-            --exit-zero -f json -o /src/reports/bandit.json
-        '''
+        script {
+          def status = sh(returnStatus: true, script: '''
+            docker run --rm -u 1000:1000 -v "$WORKSPACE:/src" -w /src/linkding bandit:local \
+              -r bookmarks -x bookmarks/tests,bookmarks/tests_e2e,bookmarks/migrations \
+              --exit-zero -f json -o /src/reports/bandit.json
+          ''')
+          gate('bandit', 'reports/bandit.json', status)
+        }
       }
     }
   }
