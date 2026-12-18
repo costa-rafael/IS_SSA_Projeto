@@ -50,7 +50,7 @@ pipeline {
           docker run --rm -u 1000:1000 -v "$WORKSPACE:/src" -w /src/linkding \
             -e HOME=/tmp -e UV_CACHE_DIR=/src/.uv-cache -e UV_PROJECT_ENVIRONMENT=/src/.venv \
             ghcr.io/astral-sh/uv:0.13.15-python3.13-trixie-slim \
-            sh -c 'mkdir -p data && uv sync --locked --no-install-package uwsgi && uv run pytest -n auto -q'
+            sh -c 'mkdir -p data && uv sync --locked --no-install-package uwsgi && uv run --no-sync pytest -n auto -q'
         '''
       }
     }
