@@ -23,6 +23,8 @@ for name, report in tools:
 decisions = [g["gate"] for name, report, g in gates if g]
 if "FAIL" in decisions:
     overall = "FAIL"
+elif len(decisions) < len(tools):
+    overall = "INCOMPLETO (o pipeline parou antes de correr todas as ferramentas)"
 elif "WARN" in decisions:
     overall = "WARN"
 else:
